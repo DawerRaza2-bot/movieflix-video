@@ -28,8 +28,9 @@ jobs:
 
       - name: Cloudflared download karo
         run: |
-          curl -L https://github.[STRIPPED 75 bytes] -o cloudflared
-          chmod +x cloudflared
+          wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cloudflared-linux-amd64.deb
+          cloudflared --version
 
       - name: Player chalao + Tunnel kholo
         run: |
@@ -42,7 +43,7 @@ jobs:
           echo "Is link ke aage /movie/${{ inputs.movie_id }} lagao"
           echo "Example: https://xyz.trycloudflare.com/movie/${{ inputs.movie_id }}"
           echo ""
-          ./cloudflared tunnel --url http://localhost:5000 > tunnel.log 2>&1 &
+          cloudflared tunnel --url http://localhost:5000 > tunnel.log 2>&1 &
           sleep 8
           cat tunnel.log | grep -o "https://.*trycloudflare.com" | head -n 1
           echo ""
