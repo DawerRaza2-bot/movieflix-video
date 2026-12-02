@@ -35,7 +35,7 @@ jobs:
       - name: Player chalao + Tunnel kholo
         run: |
           echo "=== PLAYER START HO RAHA HAI ==="
-          nohup python vd.py > player.log 2>&1 &
+          PYTHONUNBUFFERED=1 nohup python -u vd.py > player.log 2>&1 &
           sleep 5
           cat player.log
           echo ""
