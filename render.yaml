@@ -1,9 +1,61 @@
-env:
-  ALLOWED_HOSTS: ${{ vars.ALLOWED_HOSTS }}
-services:
-    - type: web
-    name: movieflix-video
-    env: python
-    buildCommand: pip install -r requirements.txt && playwright install chromium --with-deps
-    startCommand: gunicorn vd:app --bind 0.0.0.0:$PORT --timeout 120 --workers 1 --threads 4
-    plan: free
+
+name: Movie Player
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  run-player:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requirements
+        run: |
+          pip install -r requirements.txt
+
+      - name: Install Cloudflare Tunnel
+        run: |
+          wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cloudflared-linux-amd64.deb
+
+      - name: Start Player and Tunnel
+        run: |
+          gunicorn --bind 0.0.0.0:5000 vd:app > player.log 2>&1 &
+
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:5000/health; then
+              break
+            fi
+            sleep 2
+          done
+
+          cloudflared tunnel --url http://localhost:5000 > tunnel.log 2>&1 &
+
+          for i in {1..30}; do
+            URL=$(grep -o 'https://[-a-z0-9]*\.trycloudflare\.com' tunnel.log | head -1)
+            if [ -n "$URL" ]; then
+              echo "PLAYER LINK: $URL"
+              break
+            fi
+            sleep 2
+          done
+
+          if [ -z "$URL" ]; then
+            echo "Tunnel URL not generated"
+            cat tunnel.log
+            exit 1
+          fi
+
+          tail -f player.log
