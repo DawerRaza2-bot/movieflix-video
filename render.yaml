@@ -1,3 +1,5 @@
+env:
+  ALLOWED_HOSTS: ${{ vars.ALLOWED_HOSTS }}
 services:
     - type: web
     name: movieflix-video
