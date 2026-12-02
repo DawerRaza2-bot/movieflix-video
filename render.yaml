@@ -23,7 +23,13 @@ jobs:
 
       - name: Install requirements
         run: |
+          python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Check Python code
+        run: |
+          python -m py_compile vd.py
+          python -c "import flask; print('Flask OK')"
 
       - name: Install Cloudflare Tunnel
         run: |
@@ -34,19 +40,27 @@ jobs:
         run: |
           gunicorn --bind 0.0.0.0:5000 vd:app > player.log 2>&1 &
 
+          READY=0
           for i in {1..20}; do
             if curl -fsS http://127.0.0.1:5000/health; then
+              READY=1
               break
             fi
             sleep 2
           done
 
+          if [ "$READY" -ne 1 ]; then
+            echo "Flask failed to start"
+            cat player.log
+            exit 1
+          fi
+
           cloudflared tunnel --url http://localhost:5000 > tunnel.log 2>&1 &
 
+          URL=""
           for i in {1..30}; do
-            URL=$(grep -o 'https://[-a-z0-9]*\.trycloudflare\.com' tunnel.log | head -1)
+            URL=$(grep -oE 'https://[-a-z0-9]+\.trycloudflare\.com' tunnel.log | head -1 || true)
             if [ -n "$URL" ]; then
-              echo "PLAYER LINK: $URL"
               break
             fi
             sleep 2
@@ -57,5 +71,9 @@ jobs:
             cat tunnel.log
             exit 1
           fi
+
+          echo "PLAYER LINK: $URL"
+          echo "Health check:"
+          curl -fsS http://127.0.0.1:5000/health
 
           tail -f player.log
