@@ -1,4 +1,4 @@
-# vd.py - VidFast Auto Player (RENDER FIX)
+# vd.py - VidFast Auto Player (GITHUB ACTIONS FIX - v4)
 # Run local: py vd.py
 # Open: http://127.0.0.1:5000/movie/1265609
 
@@ -35,9 +35,20 @@ def get_m3u8(movie_id, media_type="movie"):
             if "master.m3u8" in u and not found["url"]:
                 found["url"] = u
                 print(f"[FOUND MASTER] {u}")
+    def on_response(resp):
+        try:
+            u = resp.url
+            if ".m3u8" in u and u not in found["all"]:
+                print(f"[M3U8 RESP] {u[:150]}")
+                found["all"].append(u)
+                if "master.m3u8" in u and not found["url"]:
+                    found["url"] = u
+        except:
+            pass
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--window-size=1280,720"])
-        context = browser.new_context(user_agent=UP_HEADERS["User-Agent"], viewport={"width": 1280, "height": 720}, locale="en-US")
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--window-size=1920,1080", "--disable-features=IsolateOrigins,site-per-process"])
+        context = browser.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", viewport={"width": 1920, "height": 1080}, locale="en-US", timezone_id="Asia/Karachi")
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
         def route_handler(route):
             u = route.request.url
             if any(b in u for b in BLOCK):
@@ -47,22 +58,57 @@ def get_m3u8(movie_id, media_type="movie"):
         context.route("**/*", route_handler)
         page = context.new_page()
         page.on("request", on_request)
+        page.on("response", on_response)
         try:
-            page.goto(url, wait_until="domcontentloaded", timeout=40000)
-            page.wait_for_timeout(3000)
-            print("[CLICK] Play dhoond raha hun...")
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_timeout(5000)
+            print(f"[PAGE TITLE] {page.title()}")
             try:
-                page.locator("button").first.click(timeout=5000)
-            except:
-                try: page.mouse.click(640, 360)
-                except: pass
-            for i in range(70):
-                if found["url"]: break
-                page.wait_for_timeout(500)
+                html = page.content()
+                m = re.findall(r'https?://[^\s"\'\\]+\.m3u8[^\s"\'\\]*', html)
+                print(f"[HTML M3U8] {m[:3]}")
+                if m and not found["url"]:
+                    found["url"] = m[0]
+                    found["all"].append(m[0])
+            except Exception as e:
+                print(f"[HTML ERR] {e}")
+            print("[CLICK] Play dhoond raha hun...")
+            for attempt in range(5):
+                if found["url"]:
+                    break
+                try:
+                    page.evaluate("() => { const b = document.querySelector('button'); if(b) b.click(); const v = document.querySelector('video'); if(v) v.play(); document.body.click(); }")
+                    print(f"[CLICK TRY {attempt+1}] JS click kiya")
+                except Exception as e:
+                    print(f"[CLICK ERR] {e}")
+                try:
+                    page.mouse.click(960, 540)
+                except:
+                    pass
+                for i in range(20):
+                    if found["url"]:
+                        break
+                    page.wait_for_timeout(500)
+            try:
+                for frame in page.frames:
+                    try:
+                        fhtml = frame.content()
+                        m2 = re.findall(r'https?://[^\s"\'\\]+\.m3u8[^\s"\'\\]*', fhtml)
+                        if m2:
+                            print(f"[IFRAME M3U8] {m2[:2]}")
+                            if not found["url"]:
+                                found["url"] = m2[0]
+                    except:
+                        pass
+            except Exception as e:
+                print(f"[FRAME ERR] {e}")
         except Exception as e:
             print(f"[WARN] {e}")
         print(f"[DONE] Total m3u8: {len(found['all'])}")
-        browser.close()
+        try:
+            browser.close()
+        except:
+            pass
     if found["url"]:
         CACHE[movie_id] = {"url": found["url"], "time": time.time()}
         return found["url"]
@@ -202,4 +248,4 @@ def api_m3u8(mid):
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     print(f"Open: http://127.0.0.1:{port}/movie/1265609")
-    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False, threaded=True)
