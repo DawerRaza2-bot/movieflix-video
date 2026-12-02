@@ -1,10 +1,10 @@
-# app.py - VidFast Auto Player (FULL UPDATED v3 - 403 FIX)
-# Run: py app.py
+# vd.py - VidFast Auto Player (RENDER FIX)
+# Run local: py vd.py
 # Open: http://127.0.0.1:5000/movie/1265609
 
 from flask import Flask, jsonify, request, Response
 from playwright.sync_api import sync_playwright
-import time, requests, re
+import time, requests, re, os
 from urllib.parse import quote, urljoin, urlparse
 
 app = Flask(__name__)
@@ -36,7 +36,7 @@ def get_m3u8(movie_id, media_type="movie"):
                 found["url"] = u
                 print(f"[FOUND MASTER] {u}")
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False, args=["--no-sandbox", "--disable-blink-features=AutomationControlled", "--window-size=1280,720"])
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-blink-features=AutomationControlled", "--disable-dev-shm-usage", "--window-size=1280,720"])
         context = browser.new_context(user_agent=UP_HEADERS["User-Agent"], viewport={"width": 1280, "height": 720}, locale="en-US")
         def route_handler(route):
             u = route.request.url
@@ -71,9 +71,7 @@ def get_m3u8(movie_id, media_type="movie"):
         return found["all"][0]
     return None
 
-# ============ PROXY - 403 FIX ============
 def rewrite_m3u8(text, base_url):
-    # Har relative line ko /proxy/seg?url=... banao + ?s= token joro
     parsed = urlparse(base_url)
     token_qs = parsed.query
     out = []
@@ -82,7 +80,6 @@ def rewrite_m3u8(text, base_url):
         if not line:
             out.append("")
             continue
-        # #EXT-X-MAP / #EXT-X-KEY wali line: URI="..."
         if line.startswith("#") and 'URI="' in line:
             def repl(m):
                 uri = m.group(1)
@@ -128,12 +125,10 @@ def proxy_seg():
         r = requests.get(url, headers=headers, timeout=30, stream=True)
         print(f"[PROXY SEG] {r.status_code} {url[:110]}")
         ctype = r.headers.get("Content-Type", "")
-        # Agar ye bhi m3u8 hai (variant playlist) to usko bhi rewrite karo
         if ".m3u8" in url or "mpegurl" in ctype:
             text = r.text
             fixed = rewrite_m3u8(text, url)
             return Response(fixed, content_type="application/vnd.apple.mpegurl")
-        # Warna asli video ka tukra hai
         resp_headers = {}
         for k in ["Content-Type", "Content-Length", "Accept-Ranges", "Content-Range"]:
             if k in r.headers:
@@ -151,11 +146,8 @@ PLAYER_HTML = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>VidFast Player - {MID}</title>
-
-<!-- Video.js v10.7 default skin + HLS.js media component -->
 <script type="module" src="https://cdn.jsdelivr.net/npm/@videojs/cdn@10.7.0/video.js"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/@videojs/cdn@10.7.0/media/hlsjs-video.js"></script>
-
 <style>
 *{box-sizing:border-box}
 html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#000}
@@ -173,37 +165,17 @@ video-skin{height:100%;--media-controls-before-start:visible;--media-object-fit:
     </video-skin>
   </video-player>
 </div>
-
 <script type="module">
 const MID = "{MID}";
 const proxyUrl = "/proxy/m3u8?mid=" + encodeURIComponent(MID);
 const media = document.getElementById("media");
 const player = document.getElementById("videoPlayer");
-
-/*
-  Video.js v10 default skin supplies ONE native player control bar:
-  play/pause, timeline, volume, quality, playback speed, captions,
-  picture-in-picture, fullscreen and settings (when supported).
-  HLS renditions are exposed by hlsjs-video to the built-in quality menu.
-*/
 media.source = {
   src: proxyUrl,
-  engine: {
-    hlsJs: {
-      maxBufferLength: 30,
-      maxMaxBufferLength: 60,
-      enableWorker: true
-    }
-  }
+  engine: { hlsJs: { maxBufferLength: 30, maxMaxBufferLength: 60, enableWorker: true } }
 };
-
-media.addEventListener("error", event => {
-  console.error("[PLAYER MEDIA ERROR]", event);
-});
-
-player.addEventListener("error", event => {
-  console.error("[VIDEO.JS PLAYER ERROR]", event);
-});
+media.addEventListener("error", event => { console.error("[PLAYER MEDIA ERROR]", event); });
+player.addEventListener("error", event => { console.error("[VIDEO.JS PLAYER ERROR]", event); });
 </script>
 </body>
 </html>
@@ -228,5 +200,6 @@ def api_m3u8(mid):
     return jsonify({"ok": True, "url": url})
 
 if __name__ == "__main__":
-    print("Open: http://127.0.0.1:5000/movie/1265609")
-    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
+    port = int(os.environ.get("PORT", 5000))
+    print(f"Open: http://127.0.0.1:{port}/movie/1265609")
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)
