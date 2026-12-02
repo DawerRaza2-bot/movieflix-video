@@ -46,7 +46,7 @@ def get_m3u8(movie_id, media_type="movie"):
         except:
             pass
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--window-size=1920,1080", "--disable-features=IsolateOrigins,site-per-process"])
+        browser = p.chromium.launch(headless=Flase, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--window-size=1920,1080", "--disable-features=IsolateOrigins,site-per-process"])
         context = browser.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", viewport={"width": 1920, "height": 1080}, locale="en-US", timezone_id="Asia/Karachi")
         context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
         def route_handler(route):
