@@ -1,116 +1,160 @@
-import os
-import re
-from urllib.parse import urlparse
 
-from flask import Flask, jsonify, request
-from playwright.sync_api import sync_playwright, TimeoutError
+from flask import Flask, jsonify, render_template_string
+import os
 
 app = Flask(__name__)
 
-PORT = int(os.environ.get("PORT", 5000))
+HTML = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Player</title>
 
-ALLOWED_HOSTS = {
-    host.strip().lower()
-    for host in os.environ.get("ALLOWED_HOSTS", "").split(",")
-    if host.strip()
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+<style>
+body {
+    margin: 0;
+    background: #101010;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
 }
+.container {
+    max-width: 900px;
+    margin: 35px auto;
+    padding: 15px;
+}
+h2 { color: #00d084; }
+input {
+    width: 75%;
+    padding: 13px;
+    border: 0;
+    border-radius: 5px;
+    margin: 8px 0;
+}
+button {
+    padding: 12px 20px;
+    background: #00a86b;
+    color: white;
+    border: 0;
+    border-radius: 5px;
+    cursor: pointer;
+}
+video {
+    width: 100%;
+    max-height: 75vh;
+    background: black;
+    margin-top: 20px;
+}
+#status {
+    color: #ddd;
+    margin: 15px;
+}
+</style>
+</head>
 
+<body>
+<div class="container">
+    <h2>Movie Player</h2>
 
-def validate_url(url):
-    if not url:
-        raise ValueError("URL missing")
+    <p>Apni authorized MP4 ya HLS video URL enter karein.</p>
 
-    parsed = urlparse(url)
+    <input id="videoUrl"
+           type="url"
+           placeholder="https://your-domain.com/video.m3u8">
 
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("Only HTTP and HTTPS allowed")
+    <button onclick="playVideo()">Play Video</button>
 
-    if not parsed.hostname:
-        raise ValueError("Invalid hostname")
+    <video id="video" controls playsinline></video>
 
-    if parsed.hostname.lower() not in ALLOWED_HOSTS:
-        raise ValueError("Website is not in ALLOWED_HOSTS")
+    <p id="status">Ready</p>
+</div>
 
-    return url
+<script>
+let hls = null;
 
+function playVideo() {
+    const input = document.getElementById("videoUrl");
+    const video = document.getElementById("video");
+    const status = document.getElementById("status");
 
-def inspect_page(url):
-    result = {
-        "url": url,
-        "title": None,
-        "status": None,
-        "final_url": None,
-        "text": None,
-        "error": None
+    const url = input.value.trim();
+
+    let parsed;
+    try {
+        parsed = new URL(url);
+    } catch (e) {
+        status.textContent = "Invalid video URL";
+        return;
     }
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=[
-                "--no-sandbox",
-                "--disable-dev-shm-usage"
-            ]
-        )
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+        status.textContent = "Only HTTP/HTTPS URLs allowed";
+        return;
+    }
 
-        try:
-            page = browser.new_page(
-                viewport={
-                    "width": 1365,
-                    "height": 900
-                },
-                locale="en-US"
-            )
+    if (hls) {
+        hls.destroy();
+        hls = null;
+    }
 
-            response = page.goto(
-                url,
-                wait_until="domcontentloaded",
-                timeout=45000
-            )
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
 
-            page.wait_for_timeout(1000)
+    if (url.toLowerCase().split("?")[0].endsWith(".m3u8")) {
 
-            result["title"] = page.title()
-            result["final_url"] = page.url
-            result["status"] = (
-                response.status if response else None
-            )
+        if (Hls.isSupported()) {
+            hls = new Hls();
 
-            text = page.locator("body").inner_text(
-                timeout=10000
-            )
+            hls.loadSource(url);
+            hls.attachMedia(video);
 
-            result["text"] = re.sub(
-                r"\s+", " ", text
-            ).strip()[:1000]
+            hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                status.textContent = "Video ready";
+                video.play().catch(() => {
+                    status.textContent = "Press Play to start";
+                });
+            });
 
-        except TimeoutError:
-            result["error"] = "Page loading timeout"
+            hls.on(Hls.Events.ERROR, function(event, data) {
+                if (data.fatal) {
+                    status.textContent =
+                        "HLS playback error: " + data.type;
+                }
+            });
 
-        except Exception as e:
-            result["error"] = str(e)
+        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+            video.src = url;
+            video.play().catch(() => {
+                status.textContent = "Press Play to start";
+            });
+        } else {
+            status.textContent = "HLS is not supported";
+        }
 
-        finally:
-            browser.close()
-
-    return result
-
+    } else {
+        video.src = url;
+        video.play().catch(() => {
+            status.textContent = "Press Play to start";
+        });
+    }
+}
+</script>
+</body>
+</html>
+"""
 
 @app.route("/")
 def home():
-    return """
-    <h2>Authorized Website Inspector</h2>
+    return render_template_string(HTML)
 
-    <form action="/inspect" method="get">
-        <input
-            name="url"
-            placeholder="https://your-website.com"
-            style="width:300px;padding:10px"
-        >
-        <button type="submit">Inspect</button>
-    </form>
-    """
-
+@app.route("/movie/<movie_id>")
+def movie(movie_id):
+    return render_template_string(HTML)
 
 @app.route("/health")
 def health():
@@ -119,45 +163,16 @@ def health():
         "status": "running"
     })
 
-
-@app.route("/inspect")
-def inspect():
-    try:
-        url = validate_url(
-            request.args.get("url", "")
-        )
-
-        result = inspect_page(url)
-
-        return jsonify({
-            "ok": True,
-            "result": result
-        })
-
-    except ValueError as e:
-        return jsonify({
-            "ok": False,
-            "error": str(e)
-        }), 400
-
-    except Exception as e:
-        app.logger.exception("Inspection failed")
-
-        return jsonify({
-            "ok": False,
-            "error": str(e)
-        }), 500
-
+@app.route("/favicon.ico")
+def favicon():
+    return "", 204
 
 if __name__ == "__main__":
-    print(
-        f"Server running on port {PORT}"
-    )
-
+    port = int(os.environ.get("PORT", 5000))
+    print(f"Server running on port {port}")
     app.run(
         host="0.0.0.0",
-        port=PORT,
+        port=port,
         debug=False,
-        use_reloader=False,
         threaded=True
     )
