@@ -1,0 +1,50 @@
+name: Movieflix Player
+
+on:
+  workflow_dispatch:
+    inputs:
+      movie_id:
+        description: 'Movie ID (jaise 1265609)'
+        required: true
+        default: '1265609'
+
+jobs:
+  run-player:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Code lao
+        uses: actions/checkout@v4
+
+      - name: Python setup karo
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Packages install karo
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
+
+      - name: Cloudflared download karo
+        run: |
+          curl -L https://github.[STRIPPED 75 bytes] -o cloudflared
+          chmod +x cloudflared
+
+      - name: Player chalao + Tunnel kholo
+        run: |
+          echo "=== PLAYER START HO RAHA HAI ==="
+          nohup python vd.py > player.log 2>&1 &
+          sleep 5
+          cat player.log
+          echo ""
+          echo "=== TUMHARA LIVE LINK NEECHE HAI ==="
+          echo "Is link ke aage /movie/${{ inputs.movie_id }} lagao"
+          echo "Example: https://xyz.trycloudflare.com/movie/${{ inputs.movie_id }}"
+          echo ""
+          ./cloudflared tunnel --url http://localhost:5000 > tunnel.log 2>&1 &
+          sleep 8
+          cat tunnel.log | grep -o "https://.*trycloudflare.com" | head -n 1
+          echo ""
+          echo "=== PLAYER LOGS ==="
+          tail -f player.log
